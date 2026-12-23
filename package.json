@@ -1,0 +1,11 @@
+{
+  "name": "krickbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=krickbuzz-frontend -- --outDir ../dist --emptyOutDir"
+  }
+}
