@@ -71,7 +71,7 @@ Set `VITE_API_URL` in the Vercel project to the origin of a separately deployed 
 1. Push this folder to a public GitHub repository.
 2. In Render, create a Blueprint from that repository and review `render.yaml`.
 3. Provide `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` when prompted. Render generates `JWT_SECRET`.
-4. Optionally set `GROQ_API_KEY` to enable provider-backed commentary and AI chat moderation.
+4. Optionally set `GROQ_API_KEY` to enable provider-backed commentary and AI chat moderation. The default `GROQ_MODEL` is `openai/gpt-oss-120b`; update any previously configured model ID in the Render environment settings.
 5. Keep the persistent disk attached to the service. Do not scale this SQLite-backed service to multiple instances.
 
 ### Docker

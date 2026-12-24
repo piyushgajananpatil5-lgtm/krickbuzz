@@ -22,7 +22,7 @@ async function groqCompletion(messages, timeoutMs = 2500) {
       "content-type": "application/json",
     },
     body: JSON.stringify({
-      model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+      model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
       messages,
       temperature: 0.2,
       max_tokens: 100,
