@@ -64,7 +64,7 @@ The root `Dockerfile` builds the frontend and runs it from the API service, so t
 
 The repository root is configured as an npm workspace so Vercel can build directly from `/`. `vercel.json` configures `npm ci`, the root build command and the `dist` output directory. Import the repository with `/` as the Root Directory, or leave the existing root selection unchanged.
 
-Set `VITE_API_URL` in the Vercel project to the origin of a separately deployed backend (for example, `https://your-api.example.com`, without `/api`). Configure that backend's `WEB_ORIGIN` to the Vercel site's origin. A static Vercel frontend alone does not provide the API, WebSocket hub, simulator, or persistent SQLite storage; deploy those using the Render/Docker setup below.
+Production builds default to the API at `https://krickbuzz.onrender.com`; set `VITE_API_URL` to another backend origin (without `/api`) to override it. The Render Blueprint allows `https://krickbuzz.vercel.app` through `WEB_ORIGIN`; update that setting if the frontend uses a different origin. A static Vercel frontend alone does not provide the API, WebSocket hub, simulator, or persistent SQLite storage; deploy those using the Render/Docker setup below.
 
 ### Render
 

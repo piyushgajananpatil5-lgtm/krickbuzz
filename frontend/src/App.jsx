@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./styles.css";
 
-const apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const apiBase = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? "https://krickbuzz.onrender.com" : "")
+).replace(/\/$/, "");
 const predictionBuckets = ["0-5", "6-10", "11+"];
 const storedAuth = (() => {
   try {

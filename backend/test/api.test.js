@@ -7,7 +7,7 @@ process.env.JWT_SECRET = "test-secret-that-is-long-enough-to-be-secure";
 process.env.DATABASE_FILE = ":memory:";
 process.env.ADMIN_EMAIL = "admin@example.test";
 process.env.ADMIN_PASSWORD = "TestAdminPassword123!";
-process.env.WEB_ORIGIN = "http://localhost:5173";
+process.env.WEB_ORIGIN = "http://localhost:5173,https://krickbuzz.vercel.app";
 
 const { createRuntime } = require("../server");
 const { addBall, db, getBalls, getLeaderboard, getMatch } = require("../models/matchStore");
@@ -36,6 +36,27 @@ test("API contract, roles, predictions, chat moderation, and WebSocket replay", 
       status: 200,
       body: { status: "ok" },
     });
+    const crossOriginHealth = await fetch(`${baseUrl}/api/health`, {
+      headers: { origin: "https://krickbuzz.vercel.app" },
+    });
+    assert.equal(crossOriginHealth.status, 200);
+    assert.equal(
+      crossOriginHealth.headers.get("access-control-allow-origin"),
+      "https://krickbuzz.vercel.app",
+    );
+    const loginPreflight = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://krickbuzz.vercel.app",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type",
+      },
+    });
+    assert.equal(loginPreflight.status, 204);
+    assert.equal(
+      loginPreflight.headers.get("access-control-allow-origin"),
+      "https://krickbuzz.vercel.app",
+    );
     assert.equal(
       (await request("/api/auth/signup", { method: "POST" })).status,
       400,
