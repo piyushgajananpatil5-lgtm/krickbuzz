@@ -54,7 +54,7 @@ cd frontend
 npm run build
 ```
 
-The API integration test covers the health/auth contracts, role checks, prediction scoring and replay, grounded Q&A, chat moderation/rate limits, admin message blocking and WebSocket sequence replay.
+The API tests cover the health/auth contracts, role checks, legal/illegal delivery scoring, innings limits and chase completion, early-over prediction settlement, expanded leaderboard data, public grounded Q&A, chat moderation/rate limits, admin message blocking and WebSocket sequence replay.
 
 ## Deploy
 
@@ -105,9 +105,9 @@ Open `http://localhost:4000`. Set `GROQ_API_KEY` on the container to enable prov
 | Area | Status |
 | --- | --- |
 | Auth and roles | Fan sign-up/login, bcrypt password hashes, expiring bearer JWTs, server-side role checks, environment-bootstrapped admin |
-| Live match | Persisted delivery sequence, legal-ball score/overs/run rate, endless two-innings demo simulator |
+| Live match | Persisted sequence, legal-ball score/overs/run rate, T20 innings limits, chase targets/results and a continuously cycling demo simulator |
 | Realtime | WebSocket fan-out; `since` replays stored deliveries in sequence before the connection joins live subscribers |
-| Predictions | One per fan/innings/over, closed at over start, scored 10/3/0 after six legal balls |
+| Predictions | One per fan/cycle/innings/over, closed at over start, scored 10/3/0 when the over or innings ends |
 | Chat | Persisted fan chat, 5 accepted messages per user per 10 seconds, abuse filter, live updates and admin hide action |
 | Ask the match | Answers supported scorecard questions from SQLite; unsupported questions receive a refusal instead of invented stats |
 | Commentary | Immediate data-only commentary for every ball; optional Groq commentary is generated asynchronously |

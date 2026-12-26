@@ -23,9 +23,21 @@ async function api(path, options = {}) {
   try {
     result = await response.json();
   } catch {
-    throw new Error(`The server returned an invalid response (${response.status}).`);
+    const error = new Error(`The server returned an invalid response (${response.status}).`);
+    error.status = response.status;
+    if (response.status === 401 && options.token) {
+      window.dispatchEvent(new Event("krikbuzz:auth-expired"));
+    }
+    throw error;
   }
-  if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(result.error || `Request failed (${response.status}).`);
+    error.status = response.status;
+    if (response.status === 401 && options.token) {
+      window.dispatchEvent(new Event("krikbuzz:auth-expired"));
+    }
+    throw error;
+  }
   return result;
 }
 
@@ -45,7 +57,10 @@ function formatTime(value) {
 
 function ballLabel(ball) {
   if (ball.wicket) return "W";
-  if (ball.extraType) return ball.extraType === "wide" ? "Wd" : "Nb";
+  if (ball.extraType === "wide") return "Wd";
+  if (ball.extraType === "no-ball") return ball.runs ? `N${ball.runs}` : "Nb";
+  if (ball.extraType === "bye") return `B${ball.extras}`;
+  if (ball.extraType === "leg-bye") return `L${ball.extras}`;
   return String(ball.runs);
 }
 
@@ -57,6 +72,7 @@ function App() {
   const [activeTab, setActiveTab] = useState("live");
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const lastSeq = useRef(0);
   const token = auth?.token;
 
@@ -66,6 +82,36 @@ function App() {
     if (demo) setMatch(demo);
     return demo;
   }, []);
+
+  useEffect(() => {
+    const handleExpiredSession = () => {
+      localStorage.removeItem("krikbuzz:auth");
+      setAuth(null);
+      setAuthNotice("Your saved session expired. Sign in again to predict or chat.");
+    };
+    window.addEventListener("krikbuzz:auth-expired", handleExpiredSession);
+    return () => window.removeEventListener("krikbuzz:auth-expired", handleExpiredSession);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let cancelled = false;
+    api("/api/auth/me", { token })
+      .then((result) => {
+        if (cancelled) return;
+        const nextAuth = { token, user: result.user };
+        localStorage.setItem("krikbuzz:auth", JSON.stringify(nextAuth));
+        setAuth(nextAuth);
+      })
+      .catch((error) => {
+        if (!cancelled && error.status !== 401) {
+          setAuthNotice("Could not verify your saved account. Sign in again if protected actions fail.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,13 +188,16 @@ function App() {
             current
               ? {
                   ...current,
-                  innings: message.innings,
-                  latestSeq: message.seq,
-                  score: message.scoreAfter,
-                  inningsScores: {
-                    ...current.inningsScores,
-                    [message.innings]: message.scoreAfter,
-                  },
+                  ...(message.matchState || {
+                    cycle: message.cycle,
+                    innings: message.innings,
+                    latestSeq: message.seq,
+                    score: message.scoreAfter,
+                    inningsScores: {
+                      ...(message.cycle === current.cycle ? current.inningsScores : {}),
+                      [message.innings]: message.scoreAfter,
+                    },
+                  }),
                 }
               : current,
           );
@@ -185,6 +234,7 @@ function App() {
     const nextAuth = { token: result.token, user: result.user };
     localStorage.setItem("krikbuzz:auth", JSON.stringify(nextAuth));
     setAuth(nextAuth);
+    setAuthNotice("");
     setActiveTab("live");
   };
 
@@ -244,6 +294,12 @@ function App() {
 
         <Scoreboard match={match} balls={balls} loading={loading} />
 
+        {authNotice && (
+          <div className="notice notice-error" role="status">
+            <span>{authNotice}</span>
+            <a className="topbar-signin" href="#sign-in">Sign in</a>
+          </div>
+        )}
         {pageError && (
           <div className="notice notice-error" role="alert">
             <span>{pageError}</span>
@@ -274,7 +330,7 @@ function App() {
           <section className="primary-panel" aria-live="polite">
             {activeTab === "live" && <LiveFeed balls={balls} />}
             {activeTab === "chat" && <ChatPanel auth={auth} token={token} />}
-            {activeTab === "ask" && <AskPanel auth={auth} token={token} />}
+            {activeTab === "ask" && <AskPanel />}
             {activeTab === "leaderboard" && <Leaderboard full />}
             {activeTab === "admin" && auth?.user.role === "admin" && (
               <AdminPanel token={token} onSimulate={() => refreshMatch().catch((error) => setPageError(error.message))} />
@@ -304,6 +360,10 @@ function App() {
 function Scoreboard({ match, balls, loading }) {
   const recentBalls = balls.slice(-12).reverse();
   const score = match?.score;
+  const target =
+    match?.innings === 2 ? (match.inningsScores?.[1]?.runs ?? 0) + 1 : null;
+  const runsNeeded = target === null ? null : Math.max(0, target - (score?.runs ?? 0));
+  const ballsRemaining = score ? Math.max(0, 120 - score.legalBalls) : 120;
   const homeScore = match?.innings === 1 ? score : match?.inningsScores?.[1];
   const awayScore = match?.innings === 2 ? score : match?.inningsScores?.[2];
   const homeHasBatted = Boolean(match && (match.innings === 1 || homeScore?.legalBalls > 0));
@@ -311,8 +371,8 @@ function Scoreboard({ match, balls, loading }) {
   return (
     <section className="scoreboard" aria-label="Live score">
       <div className="scoreboard-head">
-        <div><span className="live-label"><span className="live-dot" /> LIVE</span><span className="match-name">INDIA vs AUSTRALIA</span></div>
-        <span className="innings-tag">INNINGS {match?.innings || 1}</span>
+        <div><span className="live-label"><span className="live-dot" /> LIVE</span>        <span className="match-name">{match?.homeTeam || "INDIA"} vs {match?.awayTeam || "AUSTRALIA"}</span></div>
+        <span className="innings-tag">CYCLE {match?.cycle || 1} · INNINGS {match?.innings || 1}</span>
       </div>
       <div className="scoreboard-main" aria-live="polite" aria-atomic="true">
         <div className="team-score">
@@ -332,8 +392,18 @@ function Scoreboard({ match, balls, loading }) {
           <span className="stats-label">CURRENT RUN RATE</span>
           <strong>{score?.runRate?.toFixed?.(2) ?? "0.00"}</strong>
           <small>RUNS / OVER</small>
+          {target && (
+            <small className="chase-note">
+              TARGET {target} · NEED {runsNeeded} · {ballsRemaining} BALLS LEFT
+            </small>
+          )}
         </div>
       </div>
+      {match?.lastResult && (
+        <div className="scoreboard-result" role="status">
+          <span>PREVIOUS CYCLE</span>{match.lastResult}
+        </div>
+      )}
       <div className="scoreboard-foot">
         <div className="recent-balls">
           <span className="recent-label">LAST BALLS</span>
@@ -388,7 +458,9 @@ function LiveFeed({ balls }) {
 
 function PredictionPanel({ auth, token, match, balls }) {
   const over = Math.floor((match?.score.legalBalls || 0) / 6) + 1;
-  const started = balls.some((ball) => ball.innings === match?.innings && ball.over === over);
+  const started = balls.some(
+    (ball) => ball.cycle === match?.cycle && ball.innings === match?.innings && ball.over === over,
+  );
   const [bucket, setBucket] = useState("");
   const [prediction, setPrediction] = useState(null);
   const [message, setMessage] = useState("");
@@ -398,7 +470,7 @@ function PredictionPanel({ auth, token, match, balls }) {
     setPrediction(null);
     setMessage("");
     setBucket("");
-  }, [match?.innings, over]);
+  }, [match?.cycle, match?.innings, over]);
 
   async function submitPrediction(event) {
     event.preventDefault();
@@ -487,7 +559,20 @@ function Leaderboard({ full = false, onViewAll }) {
             <li key={entry.userId}>
               <span className={`rank-number ${entry.rank <= 3 ? "rank-top" : ""}`}>{String(entry.rank).padStart(2, "0")}</span>
               <span className="leader-avatar">{entry.name.slice(0, 1).toUpperCase()}</span>
-              <span className="leader-name">{entry.name}<small>{entry.scoredPredictions} SCORED PREDICTIONS</small></span>
+              <span className="leader-copy">
+                <span className="leader-name">{entry.name}</span>
+                <small>{entry.scoredPredictions} PREDICTIONS · {entry.accuracy}% ACCURACY</small>
+                <span className="leader-details">
+                  <span><strong>{entry.exactHits}</strong> exact</span>
+                  <span><strong>{entry.closeCalls}</strong> close</span>
+                  <span><strong>{entry.currentStreak}</strong> streak</span>
+                  <span className="leader-form" aria-label={`Recent form: ${entry.form.join(", ")}`}>
+                    {entry.form.map((result, index) => (
+                      <i key={`${result}-${index}`} className={`form-${result}`} title={result} />
+                    ))}
+                  </span>
+                </span>
+              </span>
               <strong className="leader-points">{entry.points}<small>PTS</small></strong>
             </li>
           ))}
@@ -582,7 +667,7 @@ function ChatPanel({ auth, token }) {
   );
 }
 
-function AskPanel({ auth, token }) {
+function AskPanel() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState("");
@@ -597,7 +682,6 @@ function AskPanel({ auth, token }) {
     try {
       const result = await api("/api/matches/demo/ask", {
         method: "POST",
-        token,
         body: { question },
       });
       setAnswer(result.answer);
@@ -611,21 +695,17 @@ function AskPanel({ auth, token }) {
   return (
     <section className="panel-card ask-card">
       <PanelHeading kicker="MATCH DATA, NO GUESSES" title="Ask the match" trailing={<span className="ai-mark">AI</span>} />
-      <p className="panel-description">Ask about the live score, overs, wickets, run rate, top scorer or latest delivery. Answers are grounded in the stored scorecard.</p>
+      <p className="panel-description">Ask about the live score, overs, wickets, run rate, top scorer, target, result or latest delivery. Answers are grounded in the stored scorecard.</p>
       <div className="suggestion-row">
-        {["Who is the top scorer?", "What is the current run rate?", "What happened on the last ball?"].map((suggestion) => (
+        {["Who is the top scorer?", "Who is winning?", "What happened on the last ball?"].map((suggestion) => (
           <button type="button" key={suggestion} onClick={() => setQuestion(suggestion)}>{suggestion}</button>
         ))}
       </div>
-      {auth ? (
-        <form className="ask-form" onSubmit={ask}>
-          <label className="sr-only" htmlFor="match-question">Ask a question about the match</label>
-          <textarea id="match-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={500} rows={3} placeholder="e.g. Who is leading the scoring?" />
-          <button className="button-primary" disabled={!question.trim() || busy}>{busy ? "Checking match data…" : "Ask match"} <span aria-hidden="true">→</span></button>
-        </form>
-      ) : (
-        <div className="login-nudge"><span>↗</span> Sign in to ask a question.</div>
-      )}
+      <form className="ask-form" onSubmit={ask}>
+        <label className="sr-only" htmlFor="match-question">Ask a question about the match</label>
+        <textarea id="match-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={500} rows={3} placeholder="e.g. Who is leading the scoring?" />
+        <button className="button-primary" disabled={!question.trim() || busy}>{busy ? "Checking match data…" : "Ask match"} <span aria-hidden="true">→</span></button>
+      </form>
       {answer && <div className="answer-box" role="status"><span className="answer-label">MATCH ANSWER</span><p>{answer}</p><small>Answered from the stored match data · no unsupported stats</small></div>}
       {error && <p className="form-feedback error-text" role="alert">{error}</p>}
     </section>

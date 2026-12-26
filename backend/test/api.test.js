@@ -10,7 +10,7 @@ process.env.ADMIN_PASSWORD = "TestAdminPassword123!";
 process.env.WEB_ORIGIN = "http://localhost:5173";
 
 const { createRuntime } = require("../server");
-const { addBall, db } = require("../models/matchStore");
+const { addBall, db, getBalls, getLeaderboard, getMatch } = require("../models/matchStore");
 
 test("API contract, roles, predictions, chat moderation, and WebSocket replay", async () => {
   const runtime = await createRuntime({ startSimulator: false });
@@ -107,13 +107,22 @@ test("API contract, roles, predictions, chat moderation, and WebSocket replay", 
 
     const leaderboard = await request("/api/matches/demo/leaderboard");
     assert.equal(leaderboard.body.leaderboard[0].points, 10);
+    assert.equal(leaderboard.body.leaderboard[0].exactHits, 1);
+    assert.equal(leaderboard.body.leaderboard[0].accuracy, 100);
+    assert.equal(leaderboard.body.leaderboard[0].currentStreak, 1);
+    assert.deepEqual(leaderboard.body.leaderboard[0].form, ["exact"]);
 
     const question = await request("/api/matches/demo/ask", {
       method: "POST",
-      token: fanToken,
       body: { question: "Who is the top scorer?" },
     });
+    assert.equal(question.status, 200);
     assert.match(question.body.answer, /V\. Kohli.*6 batter runs/);
+    const winningQuestion = await request("/api/matches/demo/ask", {
+      method: "POST",
+      body: { question: "Who is winning?" },
+    });
+    assert.match(winningQuestion.body.answer, /No winner is decided/);
     const unknownQuestion = await request("/api/matches/demo/ask", {
       method: "POST",
       token: fanToken,
@@ -264,6 +273,157 @@ test("API contract, roles, predictions, chat moderation, and WebSocket replay", 
     assert.ok(Date.now() - fanoutStartedAt < 1000);
     assert.ok(fanMessages.every((message) => message.type === "ball" && message.seq === 14));
     fans.forEach((fan) => fan.close());
+
+    db.prepare(
+      `INSERT INTO matches (id, home_team, away_team, status, innings, cycle, updated_at)
+       VALUES (?, ?, ?, 'live', 1, 1, ?)`,
+    ).run("scoring-test", "INDIA", "AUSTRALIA", new Date().toISOString());
+    addBall("scoring-test", {
+      batter: "R. Sharma",
+      bowler: "P. Cummins",
+      runs: 0,
+      extras: 2,
+      extraType: "wide",
+      wicket: false,
+      commentary: "",
+    });
+    addBall("scoring-test", {
+      batter: "R. Sharma",
+      bowler: "P. Cummins",
+      runs: 4,
+      extras: 1,
+      extraType: "no-ball",
+      wicket: false,
+      commentary: "",
+    });
+    addBall("scoring-test", {
+      batter: "R. Sharma",
+      bowler: "P. Cummins",
+      runs: 0,
+      extras: 2,
+      extraType: "bye",
+      wicket: false,
+      commentary: "",
+    });
+    addBall("scoring-test", {
+      batter: "R. Sharma",
+      bowler: "P. Cummins",
+      runs: 0,
+      extras: 1,
+      extraType: "leg-bye",
+      wicket: false,
+      commentary: "",
+    });
+    assert.throws(
+      () =>
+        addBall("scoring-test", {
+          batter: "R. Sharma",
+          bowler: "P. Cummins",
+          runs: 0,
+          extras: 7,
+          extraType: "wide",
+          wicket: false,
+          commentary: "",
+        }),
+      /Delivery data is invalid/,
+    );
+    assert.throws(
+      () =>
+        addBall("scoring-test", {
+          batter: "R. Sharma",
+          bowler: "P. Cummins",
+          runs: 1,
+          extras: 1,
+          extraType: "bye",
+          wicket: false,
+          commentary: "",
+        }),
+      /cricket scoring rules/,
+    );
+    const extrasScore = getMatch("scoring-test").score;
+    assert.equal(extrasScore.runs, 10);
+    assert.equal(extrasScore.legalBalls, 2);
+    assert.equal(extrasScore.overs, "0.2");
+    assert.equal(extrasScore.runRate, 30);
+    assert.deepEqual(
+      getBalls("scoring-test").map((ball) => ball.ball),
+      [1, 1, 1, 2],
+    );
+
+    db.prepare(
+      `INSERT INTO matches (id, home_team, away_team, status, innings, cycle, updated_at)
+       VALUES (?, ?, ?, 'live', 1, 1, ?)`,
+    ).run("innings-test", "INDIA", "AUSTRALIA", new Date().toISOString());
+    const earlyOverPrediction = await request("/api/matches/innings-test/predictions", {
+      method: "POST",
+      token: fanToken,
+      body: { innings: 1, over: 1, bucket: "0-5" },
+    });
+    assert.equal(earlyOverPrediction.status, 201);
+    for (let index = 0; index < 6; index += 1) {
+      addBall("innings-test", {
+        batter: "R. Sharma",
+        bowler: "P. Cummins",
+        runs: 0,
+        extras: 0,
+        extraType: null,
+        wicket: true,
+        commentary: "",
+      });
+    }
+    const lastOverPrediction = await request("/api/matches/innings-test/predictions", {
+      method: "POST",
+      token: fanToken,
+      body: { innings: 1, over: 2, bucket: "0-5" },
+    });
+    assert.equal(lastOverPrediction.status, 201);
+    for (let index = 0; index < 4; index += 1) {
+      addBall("innings-test", {
+        batter: "S. Gill",
+        bowler: "M. Starc",
+        runs: 0,
+        extras: 0,
+        extraType: null,
+        wicket: true,
+        commentary: "",
+      });
+    }
+    assert.equal(getMatch("innings-test").innings, 2);
+    assert.deepEqual(
+      [getLeaderboard("innings-test")[0].scoredPredictions, getLeaderboard("innings-test")[0].points],
+      [2, 20],
+    );
+
+    db.prepare(
+      `INSERT INTO matches (id, home_team, away_team, status, innings, cycle, updated_at)
+       VALUES (?, ?, ?, 'live', 1, 1, ?)`,
+    ).run("cycle-test", "INDIA", "AUSTRALIA", new Date().toISOString());
+    for (let index = 0; index < 120; index += 1) {
+      addBall("cycle-test", {
+        batter: "R. Sharma",
+        bowler: "P. Cummins",
+        runs: 0,
+        extras: 0,
+        extraType: null,
+        wicket: false,
+        commentary: "",
+      });
+    }
+    assert.equal(getMatch("cycle-test").innings, 2);
+    assert.equal(getMatch("cycle-test").cycle, 1);
+    const winningBall = addBall("cycle-test", {
+      batter: "S. Gill",
+      bowler: "M. Starc",
+      runs: 1,
+      extras: 0,
+      extraType: null,
+      wicket: false,
+      commentary: "",
+    });
+    assert.equal(winningBall.seq, 121);
+    assert.equal(getMatch("cycle-test").cycle, 2);
+    assert.equal(getMatch("cycle-test").innings, 1);
+    assert.match(getMatch("cycle-test").lastResult, /AUSTRALIA won by 10 wickets/);
   } finally {
     await runtime.close();
     db.close();

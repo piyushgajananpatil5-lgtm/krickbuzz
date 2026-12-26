@@ -54,9 +54,9 @@ async function predict(req, res) {
   }
   const hasStarted = db
     .prepare(
-      "SELECT 1 FROM balls WHERE match_id = ? AND innings = ? AND over_number = ? LIMIT 1",
+      "SELECT 1 FROM balls WHERE match_id = ? AND cycle = ? AND innings = ? AND over_number = ? LIMIT 1",
     )
-    .get(req.params.id, innings, over);
+    .get(req.params.id, match.cycle, innings, over);
   if (hasStarted) {
     return res.status(409).json({ error: "That over has already started." });
   }
@@ -64,13 +64,14 @@ async function predict(req, res) {
   try {
     const result = db
       .prepare(
-        `INSERT INTO predictions (match_id, user_id, innings, over_number, bucket, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO predictions (match_id, user_id, cycle, innings, over_number, bucket, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(req.params.id, req.user.id, innings, over, bucket, stamp());
+      .run(req.params.id, req.user.id, match.cycle, innings, over, bucket, stamp());
     return res.status(201).json({
       prediction: {
         id: result.lastInsertRowid,
+        cycle: match.cycle,
         innings,
         over,
         bucket,
@@ -131,10 +132,9 @@ async function postChat(req, res) {
 }
 
 function ask(req, res) {
-  const question =
-    typeof req.body.question === "string" ? req.body.question.trim().slice(0, 500) : "";
-  if (!question) {
-    return res.status(400).json({ error: "Enter a question about the match." });
+  const question = typeof req.body.question === "string" ? req.body.question.trim() : "";
+  if (!question || question.length > 500) {
+    return res.status(400).json({ error: "Question must be between 1 and 500 characters." });
   }
   return res.json({ answer: answerFromMatchData(req.params.id, question) });
 }

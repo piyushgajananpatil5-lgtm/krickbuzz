@@ -473,6 +473,31 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.score-stats .chase-note {
+  max-width: 150px;
+  color: #c0d5c6;
+  font-size: 7px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.scoreboard-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 24px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  color: #d3e4d8;
+  font-size: 10px;
+}
+
+.scoreboard-result span {
+  flex: 0 0 auto;
+  color: #91a899;
+  font: 500 8px "DM Mono", Consolas, monospace;
+  letter-spacing: 0.5px;
+}
+
 .scoreboard-foot {
   min-height: 50px;
   border-top: 1px solid rgb(255 255 255 / 9%);
@@ -886,9 +911,9 @@ button:disabled {
 
 .leaderboard-list li {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
-  min-height: 51px;
+  min-height: 62px;
   padding: 6px 0;
   border-top: 1px solid #f0f2f0;
 }
@@ -909,21 +934,63 @@ button:disabled {
   font-size: 10px;
 }
 
-.leader-name {
+.leader-copy {
   display: grid;
   flex: 1;
-  gap: 3px;
+  align-self: center;
+  gap: 4px;
   min-width: 0;
+}
+
+.leader-name {
   color: #435047;
   font-size: 10px;
   font-weight: 600;
 }
 
-.leader-name small {
+.leader-copy > small {
   color: #a0a9a2;
-  font-size: 7px;
-  font-weight: 400;
+  font: 400 7px "DM Mono", Consolas, monospace;
   letter-spacing: 0.2px;
+}
+
+.leader-details {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: #87928a;
+  font-size: 8px;
+}
+
+.leader-details strong {
+  color: #52665a;
+  font-variant-numeric: tabular-nums;
+}
+
+.leader-form {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.leader-form i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #bac2bc;
+}
+
+.leader-form .form-exact {
+  background: #3eaa65;
+}
+
+.leader-form .form-close {
+  background: #e4ab53;
+}
+
+.leader-form .form-miss {
+  background: #d28573;
 }
 
 .leader-points {

@@ -1,4 +1,4 @@
-const { db } = require("../models/matchStore");
+const { db, getInningsScore, MAX_LEGAL_BALLS, MAX_WICKETS } = require("../models/matchStore");
 
 const abusivePattern =
   /\b(?:fuck(?:ing|er|ed)?|shit(?:ty)?|bitch(?:es)?|asshole|bastard|cunt)\b/i;
@@ -6,8 +6,14 @@ const abusivePattern =
 function localCommentary(ball) {
   const delivery = `${ball.over}.${ball.ball}`;
   if (ball.wicket) return `WICKET! ${ball.batter} is out at ${delivery}.`;
-  if (ball.extraType) {
-    return `${ball.extraType} from ${ball.bowler}; ${ball.extras} extra run${ball.extras === 1 ? "" : "s"}.`;
+  if (ball.extraType === "wide") {
+    return `Wide from ${ball.bowler}; ${ball.extras} extra run${ball.extras === 1 ? "" : "s"}.`;
+  }
+  if (ball.extraType === "no-ball") {
+    return `No-ball from ${ball.bowler}; ${ball.runs} off the bat and ${ball.extras} extra run${ball.extras === 1 ? "" : "s"}.`;
+  }
+  if (ball.extraType === "bye" || ball.extraType === "leg-bye") {
+    return `${ball.extras} ${ball.extraType}${ball.extras === 1 ? "" : "s"} off ${ball.bowler}.`;
   }
   if (ball.runs === 4) return `FOUR! ${ball.batter} finds the boundary at ${delivery}.`;
   if (ball.runs === 6) return `SIX! ${ball.batter} clears the rope at ${delivery}.`;
@@ -94,27 +100,44 @@ function answerFromMatchData(matchId, question) {
   const match = db.prepare("SELECT * FROM matches WHERE id = ?").get(matchId);
   if (!match) return null;
   const normalized = question.toLowerCase();
-  const score = db
-    .prepare(
-      `SELECT COALESCE(SUM(runs + extras), 0) AS runs,
-        COALESCE(SUM(wicket), 0) AS wickets,
-        COALESCE(SUM(CASE WHEN extra_type IN ('wide', 'no-ball') THEN 0 ELSE 1 END), 0) AS legal_balls
-       FROM balls WHERE match_id = ? AND innings = ?`,
-    )
-    .get(matchId, match.innings);
-  const overs = `${Math.floor(score.legal_balls / 6)}.${score.legal_balls % 6}`;
+  const score = getInningsScore(matchId, match.cycle, match.innings);
+  const overs = score.overs;
   const runRate = score.legal_balls
     ? ((score.runs * 6) / score.legal_balls).toFixed(2)
     : "0.00";
 
-  if (/top scor|most run|leading batter/.test(normalized)) {
+  if (/\bwho(?: is|'s) (?:currently )?(?:winning|ahead)\b|\bwho(?: is|'s) (?:currently )?leading\b(?!\s+(?:the )?(?:scorer|scoring|batter))|\bwhich team is (?:winning|ahead|leading)\b/.test(normalized)) {
+    if (match.innings === 1) {
+      const previousResult = match.last_result ? ` Previous cycle: ${match.last_result}` : "";
+      return `No winner is decided in the current cycle. ${match.home_team} are batting first at ${score.runs}/${score.wickets} after ${overs} overs.${previousResult}`;
+    }
+
+    const firstInnings = getInningsScore(matchId, match.cycle, 1);
+    const target = firstInnings.runs + 1;
+    const runsNeeded = Math.max(0, target - score.runs);
+    const ballsRemaining = Math.max(0, MAX_LEGAL_BALLS - score.legal_balls);
+    const wicketsRemaining = Math.max(0, MAX_WICKETS - score.wickets);
+    return `${match.away_team} are chasing ${target}. They need ${runsNeeded} run${runsNeeded === 1 ? "" : "s"} from ${ballsRemaining} legal balls with ${wicketsRemaining} wicket${wicketsRemaining === 1 ? "" : "s"} remaining. The match is still in progress.`;
+  }
+
+  if (/\b(target|runs needed to win|runs to win)\b/.test(normalized)) {
+    if (match.innings === 1) {
+      return `The target is not set yet. ${match.home_team} are still batting in the first innings.`;
+    }
+    const firstInnings = getInningsScore(matchId, match.cycle, 1);
+    const target = firstInnings.runs + 1;
+    const runsNeeded = Math.max(0, target - score.runs);
+    return `${match.away_team} need ${runsNeeded} more run${runsNeeded === 1 ? "" : "s"} to reach the target of ${target}.`;
+  }
+
+  if (/top scor|most run|leading (?:the )?(?:batter|scorer|scoring)/.test(normalized)) {
     const top = db
       .prepare(
         `SELECT batter AS name, SUM(runs) AS runs
-         FROM balls WHERE match_id = ? AND innings = ?
+         FROM balls WHERE match_id = ? AND cycle = ? AND innings = ?
          GROUP BY batter ORDER BY runs DESC, name ASC LIMIT 1`,
       )
-      .get(matchId, match.innings);
+      .get(matchId, match.cycle, match.innings);
     return top
       ? `${top.name} leads the current innings with ${top.runs} batter runs.`
       : "There are no batter runs recorded in the current innings yet.";
@@ -129,14 +152,15 @@ function answerFromMatchData(matchId, question) {
     return `${match.innings === 1 ? match.home_team : match.away_team} have lost ${score.wickets} wicket${score.wickets === 1 ? "" : "s"} in innings ${match.innings}.`;
   }
   if (/\b(score|runs|how many)\b/.test(normalized)) {
-    return `${match.innings === 1 ? match.home_team : match.away_team} are ${score.runs}/${score.wickets} after ${overs} overs.`;
+    const battingTeam = match.innings === 1 ? match.home_team : match.away_team;
+    return `${battingTeam} are ${score.runs}/${score.wickets} after ${overs} overs.`;
   }
   if (/last ball|last delivery|just happened|latest ball/.test(normalized)) {
     const last = db
       .prepare(
-        "SELECT * FROM balls WHERE match_id = ? ORDER BY seq DESC LIMIT 1",
+        "SELECT * FROM balls WHERE match_id = ? AND cycle = ? ORDER BY seq DESC LIMIT 1",
       )
-      .get(matchId);
+      .get(matchId, match.cycle);
     return last
       ? last.commentary
       : "No delivery has been recorded yet, so there is no latest-ball update.";

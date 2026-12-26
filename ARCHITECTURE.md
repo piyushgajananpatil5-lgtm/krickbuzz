@@ -19,13 +19,14 @@ In production the Express service also serves the built Vite app, so the browser
 ## Data model
 
 - `users`: UUID, unique email, bcrypt hash, server-managed `fan`/`admin` role.
-- `matches`: stable `demo` id, teams, live state and active innings.
-- `balls`: unique per-match ascending `seq`, innings/over/legal ball, batter/bowler, batter runs, extras, wicket, commentary and post-delivery score snapshot.
-- `predictions`: one row per `(match_id, user_id, innings, over_number)`, bucket and nullable awarded points.
+- `matches`: stable `demo` id, teams, active cycle/innings and the latest completed result.
+- `balls`: unique per-match ascending `seq`, cycle/innings/over/legal ball, batter/bowler, batter runs, extras, wicket, commentary and post-delivery score snapshot.
+- `batting_state`: each active innings' striker, non-striker and next batter, so the simulator preserves strike rotation and dismissals.
+- `predictions`: one row per `(match_id, user_id, cycle, innings, over_number)`, bucket and nullable awarded points.
 - `chat_messages`: persisted message, author, visible/blocked state and moderation reason.
 - `chat_rate_events`: atomic per-user message timestamps used to enforce the rolling chat cap across concurrent requests.
 
-Foreign keys and indexes are enabled. Ball insertion, score snapshots, over settlement and innings transition run in one SQLite transaction. Score and run rate are derived from persisted deliveries; wides and no-balls do not advance legal-ball counts.
+Foreign keys and indexes are enabled. Ball insertion, score snapshots, prediction settlement and innings/cycle transitions run in one SQLite transaction. Score and run rate are derived from persisted deliveries; wides and no-balls do not advance legal-ball counts, while byes and leg-byes do.
 
 ## Reconnect and fan-out
 
@@ -39,9 +40,10 @@ The hub broadcasts each event to every connected socket for that match. A heartb
 ## Product rules
 
 - **Auth:** fan self-registration always creates a `fan`. An admin is provisioned from server environment values. Every protected request looks up the current role from the database; a JWT role claim is not trusted.
-- **Predictions:** only the next not-yet-started over is accepted. A unique constraint prevents duplicate picks. On the sixth legal ball the server totals runs including extras and awards 10 for an exact bucket, 3 for an adjacent bucket and 0 otherwise.
+- **Scorecard:** each innings ends at 20 overs, 10 wickets or a successful chase. A completed first innings sets the chase target; the match result is stored before the demo starts another cycle, while ball sequence numbers continue increasing.
+- **Predictions:** only the next not-yet-started over is accepted. A cycle-aware unique constraint prevents duplicate picks. On the sixth legal ball or an earlier innings end, the server totals runs including extras and awards 10 for an exact bucket, 3 for an adjacent bucket and 0 otherwise. The leaderboard exposes accuracy, exact/close calls, streaks and recent form.
 - **Chat:** messages are validated, checked by the local abuse filter and (optionally) Groq moderation, then admitted through an atomic 5-per-10-second counter before persistence and broadcast. Admin hide actions update storage and notify connected clients.
-- **Ask the match:** supported intents query stored scorecard data. The system refuses unsupported questions rather than asking a model to guess.
+- **Ask the match:** supported intents query stored scorecard data, including the active target and chase requirement. The endpoint is available without an account and refuses unsupported questions rather than asking a model to guess.
 - **Commentary:** a grounded local line is available immediately. Optional Groq commentary receives only delivery facts and updates the stored line asynchronously.
 
 ## Trade-offs and scaling

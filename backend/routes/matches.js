@@ -23,12 +23,7 @@ router.post(
   controller.requireMatch,
   controller.postChat,
 );
-router.post(
-  "/:id/ask",
-  requireAuth,
-  controller.requireMatch,
-  controller.ask,
-);
+router.post("/:id/ask", controller.requireMatch, controller.ask);
 router.post(
   "/:id/simulate",
   requireAuth,

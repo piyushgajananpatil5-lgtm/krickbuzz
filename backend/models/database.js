@@ -30,6 +30,8 @@ db.exec(`
     away_team TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'live',
     innings INTEGER NOT NULL DEFAULT 1,
+    cycle INTEGER NOT NULL DEFAULT 1,
+    last_result TEXT,
     updated_at TEXT NOT NULL
   );
 
@@ -37,6 +39,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     match_id TEXT NOT NULL REFERENCES matches(id),
     seq INTEGER NOT NULL,
+    cycle INTEGER NOT NULL DEFAULT 1,
     innings INTEGER NOT NULL,
     over_number INTEGER NOT NULL,
     ball_number INTEGER NOT NULL,
@@ -59,12 +62,23 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     match_id TEXT NOT NULL REFERENCES matches(id),
     user_id TEXT NOT NULL REFERENCES users(id),
+    cycle INTEGER NOT NULL DEFAULT 1,
     innings INTEGER NOT NULL,
     over_number INTEGER NOT NULL,
     bucket TEXT NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
     points INTEGER,
     created_at TEXT NOT NULL,
-    UNIQUE (match_id, user_id, innings, over_number)
+    UNIQUE (match_id, user_id, cycle, innings, over_number)
+  );
+
+  CREATE TABLE IF NOT EXISTS batting_state (
+    match_id TEXT NOT NULL REFERENCES matches(id),
+    cycle INTEGER NOT NULL,
+    innings INTEGER NOT NULL,
+    striker TEXT NOT NULL,
+    non_striker TEXT NOT NULL,
+    next_batter_index INTEGER NOT NULL,
+    PRIMARY KEY (match_id, cycle, innings)
   );
 
   CREATE TABLE IF NOT EXISTS chat_messages (
@@ -85,15 +99,59 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS balls_match_seq ON balls(match_id, seq);
-  CREATE INDEX IF NOT EXISTS balls_innings_over ON balls(match_id, innings, over_number);
   CREATE INDEX IF NOT EXISTS chat_match_created ON chat_messages(match_id, created_at);
-  CREATE INDEX IF NOT EXISTS predictions_leaderboard ON predictions(match_id, points);
   CREATE INDEX IF NOT EXISTS chat_rate_user_time ON chat_rate_events(user_id, created_at_ms);
 `);
 
+function hasColumn(table, column) {
+  return db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column);
+}
+
+if (!hasColumn("matches", "cycle")) {
+  db.exec("ALTER TABLE matches ADD COLUMN cycle INTEGER NOT NULL DEFAULT 1");
+}
+if (!hasColumn("matches", "last_result")) {
+  db.exec("ALTER TABLE matches ADD COLUMN last_result TEXT");
+}
+if (!hasColumn("balls", "cycle")) {
+  db.exec("ALTER TABLE balls ADD COLUMN cycle INTEGER NOT NULL DEFAULT 1");
+}
+
+if (!hasColumn("predictions", "cycle")) {
+  db.transaction(() => {
+    db.exec(`
+      DROP INDEX IF EXISTS predictions_leaderboard;
+      ALTER TABLE predictions RENAME TO predictions_legacy;
+      CREATE TABLE predictions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        match_id TEXT NOT NULL REFERENCES matches(id),
+        user_id TEXT NOT NULL REFERENCES users(id),
+        cycle INTEGER NOT NULL DEFAULT 1,
+        innings INTEGER NOT NULL,
+        over_number INTEGER NOT NULL,
+        bucket TEXT NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
+        points INTEGER,
+        created_at TEXT NOT NULL,
+        UNIQUE (match_id, user_id, cycle, innings, over_number)
+      );
+      INSERT INTO predictions (
+        id, match_id, user_id, cycle, innings, over_number, bucket, points, created_at
+      )
+      SELECT id, match_id, user_id, 1, innings, over_number, bucket, points, created_at
+      FROM predictions_legacy;
+      DROP TABLE predictions_legacy;
+    `);
+  })();
+}
+
+db.exec(`
+  CREATE INDEX IF NOT EXISTS balls_innings_over ON balls(match_id, cycle, innings, over_number);
+  CREATE INDEX IF NOT EXISTS predictions_leaderboard ON predictions(match_id, points);
+`);
+
 db.prepare(`
-  INSERT OR IGNORE INTO matches (id, home_team, away_team, status, innings, updated_at)
-  VALUES ('demo', 'INDIA', 'AUSTRALIA', 'live', 1, ?)
+  INSERT OR IGNORE INTO matches (id, home_team, away_team, status, innings, cycle, updated_at)
+  VALUES ('demo', 'INDIA', 'AUSTRALIA', 'live', 1, 1, ?)
 `).run(new Date().toISOString());
 
 module.exports = db;
