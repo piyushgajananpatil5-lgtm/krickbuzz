@@ -8,8 +8,8 @@ const adminRoutes = require("./routes/admin");
 const matchRoutes = require("./routes/matches");
 
 function allowedOrigins() {
-  return (process.env.WEB_ORIGIN || "http://localhost:5173,http://127.0.0.1:5173")
-    .split(",")
+  const configured = process.env.WEB_ORIGIN || "http://localhost:5173,http://127.0.0.1:5173";
+  return [...new Set([...configured.split(","), "https://krickbuzz.vercel.app"])]
     .map((origin) => origin.trim())
     .filter(Boolean);
 }

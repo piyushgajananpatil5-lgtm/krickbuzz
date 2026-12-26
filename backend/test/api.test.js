@@ -7,7 +7,7 @@ process.env.JWT_SECRET = "test-secret-that-is-long-enough-to-be-secure";
 process.env.DATABASE_FILE = ":memory:";
 process.env.ADMIN_EMAIL = "admin@example.test";
 process.env.ADMIN_PASSWORD = "TestAdminPassword123!";
-process.env.WEB_ORIGIN = "http://localhost:5173,https://krickbuzz.vercel.app";
+process.env.WEB_ORIGIN = "http://localhost:5173";
 
 const { createRuntime } = require("../server");
 const { addBall, db, getBalls, getLeaderboard, getMatch } = require("../models/matchStore");
